@@ -1,0 +1,40 @@
+# Historical USE-Uncertainty corpus entries that the port does not reproduce.
+#
+# Each line is `<corpus file>:<line>  # <cause>` and is checked by
+# UncertaintyCompilerCorpusTest: an unlisted divergence fails as a regression,
+# and an entry that starts agreeing must be deleted from this file. The list is
+# the honest record of what is left.
+#
+# All five remaining entries have been traced to causes outside the uncertainty
+# semantics, and the behaviour each of them was asserting is covered directly by
+# UncertaintyQueryEvaluationTest.
+
+# `.equals(...)` on a collection receiver is expanded to the collect shorthand
+# by the compiler, so it evaluates per element and can never produce the single
+# Boolean these entries expect. That expansion is identical in the historical
+# and the current compiler, so these expectations were not reachable in the
+# historical build either. The collection identities they state are asserted
+# with `=` in UncertaintyQueryEvaluationTest.
+UCollectionOperations.in:146  # `.equals' on a collection expands to collect shorthand
+UCollectionOperations.in:149  # `.equals' on a collection expands to collect shorthand
+UCollectionOperations.in:153  # `.equals' on a collection expands to collect shorthand
+UCollectionOperations.in:168  # `.equals' on a collection expands to collect shorthand
+UCollectionOperations.in:172  # `.equals' on a collection expands to collect shorthand
+
+# Rendering order only -- the set contents agree element for element.
+#
+# The expected order is 2.5, UReal(3.0, 0.25), 3.2, UReal(2.0, 0.5): the
+# smallest element renders last, so it is not sorted by value, by uncertainty,
+# or by rendering. It is what the old comparator produced by accident. That
+# comparator called two overlapping distributions equal, which is not
+# transitive, so `Collections.sort' left whole runs of elements in hash order --
+# and for lists of 32 elements or more TimSort detected the contradiction and
+# threw IllegalArgumentException instead, which `Sequence{...}->asSet()' over
+# enough uncertain values did reach. Ordering now goes by value and then by
+# uncertainty, which is a total order, so this entry renders sorted:
+# UReal(2.0, 0.5), 2.5, UReal(3.0, 0.25), 3.2.
+#
+# No valid comparator can reproduce the historical order here, so this is not
+# recoverable. Line 139 of the same file, which the historical build does render
+# in numeric order, is reproduced exactly.
+UCollectionOperations.in:160  # rendering order of an unsorted historical expectation; see above

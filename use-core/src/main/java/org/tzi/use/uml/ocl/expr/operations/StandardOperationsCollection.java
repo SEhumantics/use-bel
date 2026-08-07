@@ -15,6 +15,9 @@ import org.tzi.use.uml.ocl.value.BooleanValue;
 import org.tzi.use.uml.ocl.value.CollectionValue;
 import org.tzi.use.uml.ocl.value.IntegerValue;
 import org.tzi.use.uml.ocl.value.RealValue;
+import org.tzi.use.uml.ocl.value.UIntegerValue;
+import org.tzi.use.uml.ocl.value.URealValue;
+import org.tzi.use.uml.ocl.value.UBooleanValue;
 import org.tzi.use.uml.ocl.value.UndefinedValue;
 import org.tzi.use.uml.ocl.value.Value;
 import org.tzi.use.util.Log;
@@ -44,6 +47,10 @@ public class StandardOperationsCollection {
 		OpGeneric.registerOperation(new Op_collection_flatten(), opmap);
 		
 		OpGeneric.registerOperation(new Op_collection_single(), opmap); // USE specific
+		OpGeneric.registerOperation(new Op_collection_uCount(), opmap);
+		OpGeneric.registerOperation(new Op_collection_uCountC(), opmap);
+		OpGeneric.registerOperation(new Op_collection_uIncludes(), opmap);
+		OpGeneric.registerOperation(new Op_collection_uExcludes(), opmap);
 		
 	}
 }
@@ -102,7 +109,10 @@ final class Op_collection_includes extends OpGeneric {
 		if (params.length == 2 && params[0].isKindOfCollection(VoidHandling.EXCLUDE_VOID)) {			
 			CollectionType coll = (CollectionType) params[0];
 			if (params[1].getLeastCommonSupertype(coll.elemType()) != null)
-				return TypeFactory.mkBoolean();
+				// An uncertain element or argument makes the membership itself uncertain.
+				return coll.elemType().isKindOfUncertain(VoidHandling.EXCLUDE_VOID)
+						|| params[1].isKindOfUncertain(VoidHandling.EXCLUDE_VOID)
+						? TypeFactory.mkUBoolean() : TypeFactory.mkBoolean();
 			
 		}
 		return null;
@@ -110,9 +120,10 @@ final class Op_collection_includes extends OpGeneric {
 
 	public Value eval(EvalContext ctx, Value[] args, Type resultType) {
 		if (args[0].isUndefined())
-			return BooleanValue.FALSE;
+			return resultType.isTypeOfUBoolean() ? UBooleanValue.FALSE : BooleanValue.FALSE;
 		
 		CollectionValue coll = (CollectionValue) args[0];
+		if (resultType.isTypeOfUBoolean()) return coll.uIncludes(args[1]);
 		boolean res = coll.includes(args[1]);
 		return BooleanValue.get(res);
 	}
@@ -154,15 +165,19 @@ final class Op_collection_excludes extends OpGeneric {
 		if (params.length == 2 && params[0].isKindOfCollection(VoidHandling.EXCLUDE_VOID)) {
 			CollectionType coll = (CollectionType) params[0];
 			if (params[1].getLeastCommonSupertype(coll.elemType()) != null)
-				return TypeFactory.mkBoolean();
+				// An uncertain element or argument makes the membership itself uncertain.
+				return coll.elemType().isKindOfUncertain(VoidHandling.EXCLUDE_VOID)
+						|| params[1].isKindOfUncertain(VoidHandling.EXCLUDE_VOID)
+						? TypeFactory.mkUBoolean() : TypeFactory.mkBoolean();
 		}
 		return null;
 	}
 
 	public Value eval(EvalContext ctx, Value[] args, Type resultType) {
 		if (args[0].isUndefined())
-			return BooleanValue.FALSE;
+			return resultType.isTypeOfUBoolean() ? UBooleanValue.FALSE : BooleanValue.FALSE;
 		CollectionValue coll = (CollectionValue) args[0];
+		if (resultType.isTypeOfUBoolean()) return coll.uExcludes(args[1]);
 		boolean res = !coll.includes(args[1]);
 		return BooleanValue.get(res);
 	}
@@ -257,7 +272,10 @@ final class Op_collection_includesAll extends OpGeneric {
 			CollectionType coll2 = (CollectionType) params[1];
 
 			if (coll2.getLeastCommonSupertype(coll1) != null)
-				return TypeFactory.mkBoolean();
+				// An uncertain element on either side makes the membership uncertain.
+				return coll1.elemType().isKindOfUncertain(VoidHandling.EXCLUDE_VOID)
+						|| coll2.elemType().isKindOfUncertain(VoidHandling.EXCLUDE_VOID)
+						? TypeFactory.mkUBoolean() : TypeFactory.mkBoolean();
 		}
 		return null;
 	}
@@ -265,6 +283,7 @@ final class Op_collection_includesAll extends OpGeneric {
 	public Value eval(EvalContext ctx, Value[] args, Type resultType) {
 		CollectionValue coll1 = (CollectionValue) args[0];
 		CollectionValue coll2 = (CollectionValue) args[1];
+		if (resultType.isTypeOfUBoolean()) return coll1.uIncludesAll(coll2);
 		boolean res = coll1.includesAll(coll2);
 		return BooleanValue.get(res);
 	}
@@ -315,7 +334,10 @@ final class Op_collection_excludesAll extends OpGeneric {
 			CollectionType coll2 = (CollectionType) params[1];
 
 			if (coll2.getLeastCommonSupertype(coll1) != null)
-				return TypeFactory.mkBoolean();
+				// An uncertain element on either side makes the membership uncertain.
+				return coll1.elemType().isKindOfUncertain(VoidHandling.EXCLUDE_VOID)
+						|| coll2.elemType().isKindOfUncertain(VoidHandling.EXCLUDE_VOID)
+						? TypeFactory.mkUBoolean() : TypeFactory.mkBoolean();
 		}
 		return null;
 	}
@@ -323,6 +345,7 @@ final class Op_collection_excludesAll extends OpGeneric {
 	public Value eval(EvalContext ctx, Value[] args, Type resultType) {
 		CollectionValue coll1 = (CollectionValue) args[0];
 		CollectionValue coll2 = (CollectionValue) args[1];
+		if (resultType.isTypeOfUBoolean()) return coll1.uExcludesAll(coll2);
 		boolean res = coll1.excludesAll(coll2);
 		return BooleanValue.get(res);
 	}
@@ -428,6 +451,10 @@ final class Op_collection_sum extends OpGeneric {
 				return TypeFactory.mkInteger();
 			else if (c.elemType().isTypeOfReal())
 				return TypeFactory.mkReal();
+			else if (c.elemType().isTypeOfUInteger())
+				return TypeFactory.mkUInteger();
+			else if (c.elemType().isTypeOfUReal())
+				return TypeFactory.mkUReal();
 		}
 		return null;
 	}
@@ -436,7 +463,29 @@ final class Op_collection_sum extends OpGeneric {
 		CollectionValue coll = (CollectionValue) args[0];
 		boolean isIntegerCollection = coll.elemType().isTypeOfInteger();
 
-		if (isIntegerCollection) {
+		if (resultType.isTypeOfUInteger()) {
+			UIntegerValue sum = new UIntegerValue(0, 0);
+			for (Value v : coll) {
+				if (v.isUndefined()) return UndefinedValue.instance;
+				UIntegerValue term = v instanceof UIntegerValue u ? u :
+						(v instanceof IntegerValue i ? new UIntegerValue(i.value(), 0) : null);
+				if (term == null) return UndefinedValue.instance;
+				sum = sum.add(term);
+			}
+			return sum;
+		} else if (resultType.isTypeOfUReal()) {
+			URealValue sum = new URealValue(0, 0);
+			for (Value v : coll) {
+				if (v.isUndefined()) return UndefinedValue.instance;
+				URealValue term = v instanceof URealValue u ? u :
+						(v instanceof UIntegerValue i ? i.toUReal() :
+						(v instanceof IntegerValue i ? new URealValue(i.value(), 0) :
+						(v instanceof RealValue r ? new URealValue(r.value(), 0) : null)));
+				if (term == null) return UndefinedValue.instance;
+				sum = sum.add(term);
+			}
+			return sum;
+		} else if (isIntegerCollection) {
 			int isum = 0;
 			for (Value v : coll) {
 				if (v.isUndefined())
@@ -784,5 +833,127 @@ final class Op_collection_single extends OpGeneric {
 		}
 		
 		return res;
+	}
+}
+
+/* uCount : Collection(T) x T -> Integer */
+final class Op_collection_uCount extends OpGeneric {
+
+	public String name() {
+		return "uCount";
+	}
+
+	public int kind() {
+		return SPECIAL;
+	}
+
+	public boolean isInfixOrPrefix() {
+		return false;
+	}
+
+	public Type matches(Type[] params) {
+		return params.length == 2 && params[0].isKindOfCollection(VoidHandling.EXCLUDE_VOID)
+				? TypeFactory.mkInteger() : null;
+	}
+
+	/** An undefined receiver counts nothing rather than propagating undefined. */
+	public Value eval(EvalContext ctx, Value[] args, Type resultType) {
+		if (args[0].isUndefined())
+			return IntegerValue.valueOf(0);
+
+		return IntegerValue.valueOf(((CollectionValue) args[0]).uCount(args[1]));
+	}
+}
+
+// --------------------------------------------------------
+
+/* uCountC : Collection(T) x T x Real -> Integer */
+final class Op_collection_uCountC extends OpGeneric {
+
+	public String name() {
+		return "uCountC";
+	}
+
+	public int kind() {
+		return SPECIAL;
+	}
+
+	public boolean isInfixOrPrefix() {
+		return false;
+	}
+
+	public Type matches(Type[] params) {
+		return params.length == 3 && params[0].isKindOfCollection(VoidHandling.EXCLUDE_VOID)
+				&& params[2].isKindOfReal(VoidHandling.EXCLUDE_VOID)
+				? TypeFactory.mkInteger() : null;
+	}
+
+	public Value eval(EvalContext ctx, Value[] args, Type resultType) {
+		if (args[2].isUndefined())
+			return UndefinedValue.instance;
+
+		double confidence = args[2] instanceof IntegerValue i ? i.value()
+				: ((RealValue) args[2]).value();
+		if (confidence < 0 || confidence > 1)
+			return UndefinedValue.instance;
+
+		if (args[0].isUndefined())
+			return IntegerValue.valueOf(0);
+
+		return IntegerValue.valueOf(((CollectionValue) args[0]).uCountC(args[1], confidence));
+	}
+}
+
+// --------------------------------------------------------
+
+/* uIncludes : Collection(T) x T -> UBoolean */
+final class Op_collection_uIncludes extends OpGeneric {
+
+	public String name() {
+		return "uIncludes";
+	}
+
+	public int kind() {
+		return OPERATION;
+	}
+
+	public boolean isInfixOrPrefix() {
+		return false;
+	}
+
+	public Type matches(Type[] params) {
+		return params.length == 2 && params[0].isKindOfCollection(VoidHandling.EXCLUDE_VOID)
+				? TypeFactory.mkUBoolean() : null;
+	}
+
+	public Value eval(EvalContext ctx, Value[] args, Type resultType) {
+		return ((CollectionValue) args[0]).uIncludes(args[1]);
+	}
+}
+
+// --------------------------------------------------------
+
+/* uExcludes : Collection(T) x T -> UBoolean */
+final class Op_collection_uExcludes extends OpGeneric {
+
+	public String name() {
+		return "uExcludes";
+	}
+
+	public int kind() {
+		return OPERATION;
+	}
+
+	public boolean isInfixOrPrefix() {
+		return false;
+	}
+
+	public Type matches(Type[] params) {
+		return params.length == 2 && params[0].isKindOfCollection(VoidHandling.EXCLUDE_VOID)
+				? TypeFactory.mkUBoolean() : null;
+	}
+
+	public Value eval(EvalContext ctx, Value[] args, Type resultType) {
+		return ((CollectionValue) args[0]).uExcludes(args[1]);
 	}
 }

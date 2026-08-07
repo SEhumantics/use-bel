@@ -4,10 +4,13 @@ import org.tzi.use.uml.ocl.expr.EvalContext;
 import org.tzi.use.uml.ocl.type.Type;
 import org.tzi.use.uml.ocl.type.Type.VoidHandling;
 import org.tzi.use.uml.ocl.type.TypeFactory;
+import org.tzi.use.uml.ocl.type.UncertainType;
 import org.tzi.use.uml.ocl.value.BooleanValue;
 import org.tzi.use.uml.ocl.value.IntegerValue;
 import org.tzi.use.uml.ocl.value.RealValue;
 import org.tzi.use.uml.ocl.value.StringValue;
+import org.tzi.use.uml.ocl.value.UIntegerValue;
+import org.tzi.use.uml.ocl.value.URealValue;
 import org.tzi.use.uml.ocl.value.UnlimitedNaturalValue;
 import org.tzi.use.uml.ocl.value.Value;
 
@@ -65,11 +68,18 @@ abstract class ArithOperation extends OpGeneric {
 		if (params.length == 2) {
 			if (params[0].isTypeOfInteger() && params[1].isTypeOfInteger())
 				return TypeFactory.mkInteger();
-			else if (params[0].isKindOfNumber(VoidHandling.INCLUDE_VOID)
-					&& params[1].isKindOfNumber(VoidHandling.INCLUDE_VOID))
+			else if (isCertainNumber(params[0]) && isCertainNumber(params[1]))
 				return TypeFactory.mkReal();
 		}
 		return null;
+	}
+
+	/**
+	 * Uncertain numbers are numbers too, but their arithmetic is registered
+	 * separately and must not be narrowed to a certain result here.
+	 */
+	static boolean isCertainNumber(Type type) {
+		return type.isKindOfNumber(VoidHandling.INCLUDE_VOID) && !(type instanceof UncertainType);
 	}
 }
 
@@ -394,12 +404,14 @@ final class Op_real_floor extends OpGeneric {
 
 	@Override
 	public Type matches(Type params[]) {
-		return (params.length == 1 && params[0].isKindOfNumber(VoidHandling.EXCLUDE_VOID)) ? TypeFactory
-				.mkInteger() : null;
+		if (params.length != 1 || !params[0].isKindOfNumber(VoidHandling.EXCLUDE_VOID)) return null;
+		return params[0].isTypeOfUReal() ? TypeFactory.mkUReal() : TypeFactory.mkInteger();
 	}
 
 	@Override
 	public Value eval(EvalContext ctx, Value[] args, Type resultType) {
+		if (args[0] instanceof URealValue) return ((URealValue) args[0]).floorValue();
+		if (args[0] instanceof UIntegerValue) return IntegerValue.valueOf(((UIntegerValue) args[0]).value());
 		double d1;
 		if (args[0].isInteger())
 			d1 = ((IntegerValue) args[0]).value();
@@ -432,12 +444,14 @@ final class Op_real_round extends OpGeneric {
 
 	@Override
 	public Type matches(Type params[]) {
-		return (params.length == 1 && params[0].isKindOfNumber(VoidHandling.EXCLUDE_VOID)) ? TypeFactory
-				.mkInteger() : null;
+		if (params.length != 1 || !params[0].isKindOfNumber(VoidHandling.EXCLUDE_VOID)) return null;
+		return params[0].isTypeOfUReal() ? TypeFactory.mkUReal() : TypeFactory.mkInteger();
 	}
 
 	@Override
 	public Value eval(EvalContext ctx, Value[] args, Type resultType) {
+		if (args[0] instanceof URealValue) return ((URealValue) args[0]).roundValue();
+		if (args[0] instanceof UIntegerValue) return IntegerValue.valueOf(((UIntegerValue) args[0]).value());
 		double d1;
 		if (args[0].isInteger())
 			d1 = ((IntegerValue) args[0]).value();
@@ -817,9 +831,11 @@ final class Op_number_pow extends OpGeneric {
 
 	@Override
 	public Type matches(Type params[]) {
+		// The uncertain algebra registers `power', never `pow', so claiming an
+		// uncertain operand here would select this certain implementation.
 		return (params.length == 2 &&
-				params[0].isKindOfNumber(VoidHandling.EXCLUDE_VOID) &&
-				params[1].isKindOfNumber(VoidHandling.EXCLUDE_VOID)) ? TypeFactory.mkReal() : null;
+				ArithOperation.isCertainNumber(params[0]) &&
+				ArithOperation.isCertainNumber(params[1])) ? TypeFactory.mkReal() : null;
 	}
 
 	@Override

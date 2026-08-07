@@ -100,6 +100,19 @@ public abstract class ExpQuery extends Expression {
     }
 
     /**
+     * Only the queries that know how to combine uncertain truth values accept an
+     * uncertain predicate: exists, forAll and the uSelect family. select, reject,
+     * any and one keep requiring a certain Boolean, as they do historically,
+     * because their evaluation has no uncertain counterpart to fall back on.
+     */
+    protected void assertKindOfUBooleanQuery() throws ExpInvalidException {
+        if (!fQueryExp.type().isKindOfUBoolean(VoidHandling.EXCLUDE_VOID))
+            throw new ExpInvalidException("Argument expression of `" + name()
+                    + "' must be kind of UBoolean type, found `" + fQueryExp.type()
+                    + "'.");
+    }
+
+    /**
      * Evaluate select and reject expressions.
      */
     protected final Value evalSelectOrReject(EvalContext ctx, boolean doSelect) {
@@ -133,7 +146,11 @@ public abstract class ExpQuery extends Expression {
             if (queryVal.isUndefined())
                 queryVal = BooleanValue.FALSE;
 
-            if (((BooleanValue) queryVal).value() == doSelect)
+            // An uncertain predicate selects on the more likely side.
+            boolean selected = queryVal instanceof UBooleanValue uncertain
+                    ? uncertain.probability() >= .5
+                    : ((BooleanValue) queryVal).value();
+            if (selected == doSelect)
                 resValues.add(elemVal);
         }
 
@@ -142,6 +159,26 @@ public abstract class ExpQuery extends Expression {
         
         // result is collection with selected/rejected values
         return ((CollectionType)rangeVal.type()).createCollectionValue(resValues);
+    }
+
+    protected final Value evalUSelect(EvalContext ctx, double threshold) {
+        Value range=fRangeExp.eval(ctx);
+        if (range.isUndefined() || !(range instanceof CollectionValue collection)) return UndefinedValue.instance;
+        List<Value> result=new ArrayList<>();
+        if (!fElemVarDecls.isEmpty()) ctx.pushVarBinding(fElemVarDecls.varDecl(0).name(), null);
+        for(Value element:collection){
+            if(!fElemVarDecls.isEmpty())ctx.varBindings().setPeekValue(element);
+            Value q=fQueryExp.eval(ctx); if(q.isUndefined())continue;
+            // A certain Boolean is selected on its truth alone; only an uncertain
+            // one is measured against the threshold. Mapping true/false onto 1/0
+            // and comparing would select a false predicate at a threshold of 0.
+            boolean selected = q instanceof UBooleanValue u
+                    ? u.probability() >= threshold
+                    : ((BooleanValue) q).value();
+            if(selected)result.add(element);
+        }
+        if(!fElemVarDecls.isEmpty())ctx.popVarBinding();
+        return ((CollectionType)collection.type()).createCollectionValue(result);
     }
 
     /**
@@ -158,8 +195,53 @@ public abstract class ExpQuery extends Expression {
 
         // we need recursion for the permutation of assignments of
         // range values to all element variables.
+        // Only a query that is itself uncertain produces an uncertain result:
+        // an ordinary Boolean query is a kind of UBoolean, so testing for that
+        // would capture every query and turn plain OCL results uncertain.
+        if (fQueryExp.type().isTypeOfUBoolean())
+            return evalUncertainExistsOrForAll(0, rangeVal, ctx, doExists);
         boolean res = evalExistsOrForAll0(0, rangeVal, ctx, doExists);
         return BooleanValue.get(res);
+    }
+
+    /**
+     * Accumulate an uncertain exists or forAll. Unlike the certain case there is
+     * nothing to short-circuit on, since every element contributes to the
+     * resulting probability. The recursion over the element variables mirrors
+     * {@link #evalExistsOrForAll0}.
+     */
+    private UBooleanValue evalUncertainExistsOrForAll(int nesting,
+            CollectionValue rangeVal, EvalContext ctx, boolean doExists) {
+        UBooleanValue res = doExists ? UBooleanValue.FALSE : UBooleanValue.TRUE;
+
+        for (Value elemVal : rangeVal) {
+
+            // bind element variable to range element, if variable was declared
+            if (!fElemVarDecls.isEmpty())
+                ctx.pushVarBinding(fElemVarDecls.varDecl(nesting).name(), elemVal);
+
+            UBooleanValue contribution;
+            if (!fElemVarDecls.isEmpty() && nesting < fElemVarDecls.size() - 1) {
+                contribution = evalUncertainExistsOrForAll(nesting + 1, rangeVal, ctx, doExists);
+            } else {
+                Value queryVal = fQueryExp.eval(ctx);
+
+                // undefined query values default to false
+                if (queryVal.isUndefined())
+                    contribution = UBooleanValue.FALSE;
+                else if (queryVal instanceof UBooleanValue uncertain)
+                    contribution = uncertain;
+                else
+                    contribution = UBooleanValue.valueOf(((BooleanValue) queryVal).value());
+            }
+
+            res = doExists ? res.or(contribution) : res.and(contribution);
+
+            if (!fElemVarDecls.isEmpty())
+                ctx.popVarBinding();
+        }
+
+        return res;
     }
 
     private final boolean evalExistsOrForAll0(int nesting,

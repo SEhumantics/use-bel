@@ -321,14 +321,15 @@ propertyCall[ASTExpression source, boolean followsArrow] returns [ASTExpression 
     ("select" | "reject" | "collect" | "exists" | "forAll" | "isUnique" | "sortedBy" ) 
     "(" [ elemVarsDeclaration "|" ] expression ")"
 */
-queryExpression[ASTExpression range] returns [ASTExpression n]	
-@init {ASTElemVarsDeclaration decl = new ASTElemVarsDeclaration(); }:
+queryExpression[ASTExpression range] returns [ASTExpression n]
+@init {ASTElemVarsDeclaration decl = new ASTElemVarsDeclaration(); ASTExpression uncer = null; }:
     op=IDENT 
     LPAREN 
     ( decls=elemVarsDeclaration {decl = $decls.n;} BAR )?
     nExp=expression
+    ( COMMA uncerExp=additiveExpression { uncer = $uncerExp.n; } )?
     RPAREN
-    { $n = new ASTQueryExpression($op, $range, decl, $nExp.n); }
+    { $n = new ASTQueryExpression($op, $range, decl, $nExp.n, uncer); }
     ;
 
 
@@ -474,7 +475,12 @@ ifExpression returns [ASTExpression n]
 */
 literal returns [ASTExpression n]
 :
-      t='true'   { $n = new ASTBooleanLiteral(true); }
+      'UReal' LPAREN a=additiveExpression COMMA b=additiveExpression RPAREN { $n = new ASTUncertainLiteral(org.tzi.use.uml.ocl.expr.ExpConstUncertain.Kind.UREAL, $a.n, $b.n); }
+    | 'UInteger' LPAREN a=additiveExpression COMMA b=additiveExpression RPAREN { $n = new ASTUncertainLiteral(org.tzi.use.uml.ocl.expr.ExpConstUncertain.Kind.UINTEGER, $a.n, $b.n); }
+    | 'UString' LPAREN a=additiveExpression COMMA b=additiveExpression RPAREN { $n = new ASTUncertainLiteral(org.tzi.use.uml.ocl.expr.ExpConstUncertain.Kind.USTRING, $a.n, $b.n); }
+    | 'UBoolean' LPAREN a=conditionalImpliesExpression COMMA b=additiveExpression RPAREN { $n = new ASTUncertainLiteral(org.tzi.use.uml.ocl.expr.ExpConstUncertain.Kind.UBOOLEAN, $a.n, $b.n); }
+    | 'SBoolean' LPAREN a=additiveExpression COMMA b=additiveExpression COMMA c=additiveExpression COMMA d=additiveExpression RPAREN { $n = new ASTUncertainLiteral(org.tzi.use.uml.ocl.expr.ExpConstUncertain.Kind.SBOOLEAN, $a.n, $b.n, $c.n, $d.n); }
+    | t='true'   { $n = new ASTBooleanLiteral(true); }
     | f='false'  { $n = new ASTBooleanLiteral(false); }
     | i=INT    { $n = new ASTIntegerLiteral($i); }
     | r=REAL   { $n = new ASTRealLiteral($r); }
@@ -608,7 +614,20 @@ type returns [ASTType n]
     | nTCollection=collectionType { $n = $nTCollection.n; if ($n != null) $n.setStartToken(tok); }
     | nTTuple=tupleType { $n = $nTTuple.n; if ($n != null) $n.setStartToken(tok); }
     | nTModelQualifiedType=modelQualifiedType { $n = $nTModelQualifiedType.n; if ($n != null) $n.setStartToken(tok); }
+    | nTUncertainty=uncertaintyType { $n = $nTUncertainty.n; if ($n != null) $n.setStartToken(tok); }
     )
+    ;
+
+
+/* ------------------------------------
+  uncertaintyType ::= "UReal" | "UInteger" | "UBoolean" | "UString" | "SBoolean"
+
+  The uncertainty built-ins are keywords because they introduce literals, so
+  they need their own alternative to stay usable as type names.
+*/
+uncertaintyType returns [ASTSimpleType n]
+:
+    name=('UReal'|'UInteger'|'UBoolean'|'UString'|'SBoolean') { $n = new ASTSimpleType($name); }
     ;
 
 

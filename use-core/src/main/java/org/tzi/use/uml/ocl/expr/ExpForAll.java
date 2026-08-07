@@ -37,11 +37,11 @@ public class ExpForAll extends ExpQuery {
                      Expression queryExp) 
         throws ExpInvalidException
     {
-        // result is of boolean type
-        super(TypeFactory.mkBoolean(), elemVarDecls, rangeExp, queryExp);
+        // result is of boolean type, or uncertain when the query itself is
+        super(queryExp.type().isTypeOfUBoolean() ? TypeFactory.mkUBoolean() : TypeFactory.mkBoolean(), elemVarDecls, rangeExp, queryExp);
     
         // queryExp must be a boolean expression
-        assertBooleanQuery();
+        assertKindOfUBooleanQuery();
     }
 
     /**
@@ -80,4 +80,3 @@ public class ExpForAll extends ExpQuery {
 		visitor.visitForAll(this);
 	}
 }
-
